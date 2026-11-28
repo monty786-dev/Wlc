@@ -17,11 +17,22 @@ jobs:
         run: |
           set -o pipefail
           make all 2>&1 | tee build.log
-      - name: Show the real errors
-        if: failure()
+      - name: Collect errors and warnings
+        if: always()
         shell: bash
         run: |
-          grep -nE "error|undefined reference|No rule to make|\*\*\*" build.log | head -30 | while IFS= read -r l; do echo "::error::$l"; done
+          touch build.log
+          grep -nE "error:|undefined reference|No rule to make|\*\*\*|fatal" build.log > errors.txt || true
+          grep -nE "warning:" build.log > warnings.txt || true
+          {
+            echo "## Build report"
+            echo "Errors: $(wc -l < errors.txt)   Warnings: $(wc -l < warnings.txt)"
+            echo '```'
+            head -40 errors.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          head -30 errors.txt  | while IFS= read -r l; do echo "::error::$l"; done
+          head -15 warnings.txt | while IFS= read -r l; do echo "::warning::$l"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -31,7 +42,7 @@ jobs:
             MontySetup32.exe
             MontyShell64.exe
             MontyShell32.exe
-            WindowLookChanger64.exe
-            WindowLookChanger32.exe
             build.log
+            errors.txt
+            warnings.txt
           if-no-files-found: warn

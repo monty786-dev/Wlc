@@ -5,6 +5,11 @@ static HBITMAP g_wallBmp; static int g_wallW, g_wallH; static wchar_t g_wallPath
 
 static int DCell(void) { return ScaleI(g.dkGrid); }
 static void DArea(RECT *r) { GetWork(r); }
+static void DAddPath(const wchar_t *path) {                /* shortcut added by the user (app list, exe, pinned tile) */
+    DItem *d; int i; if (g_ndi >= 160) return;
+    for (i = 0; i < g_ndi; i++) if (!_wcsicmp(g_di[i].path, path)) return;
+    d = &g_di[g_ndi]; memset(d, 0, sizeof *d); wcsncpy(d->path, path, MAX_PATH - 1); BaseName(path, d->name, 64); d->x = d->y = -1; g_ndi++;
+}
 static void DAddFile(const wchar_t *dir, const wchar_t *name) {
     DItem *d; size_t n = wcslen(name); int i;
     if (g_ndi >= 160 || name[0] == L'.' || !_wcsicmp(name, L"desktop.ini")) return;
@@ -35,6 +40,7 @@ static void DScan(void) {
         h = FindFirstFileW(pat, &fd);
         if (h != INVALID_HANDLE_VALUE) { do DAddFile(dir, fd.cFileName); while (FindNextFileW(h, &fd)); FindClose(h); }
     }
+    for (i = 0; i < g_nL[L_DESK]; i++) DAddPath(g_L[L_DESK][i].p);
     for (i = 0; i < g_ndi; i++) {
         GetPrivateProfileStringW(L"desk", g_di[i].path, L"", v, 40, g_mini);
         if (v[0]) { g_di[i].x = _wtoi(v); { wchar_t *c = wcschr(v, L','); if (c) g_di[i].y = _wtoi(c + 1); } }
@@ -47,16 +53,18 @@ static int DHit(int x, int y) {
     return -1;
 }
 static void DWidgetRect(int which, RECT *r) {
-    int sw = GetSystemMetrics(SM_CXSCREEN), w = ScaleI(which == 0 ? 190 : 230), h = ScaleI(which == 0 ? 96 : 70), x = (g.dkCorner & 1) ? 16 : sw - w - 16, y = 16 + (which ? ScaleI(110) : 0);
+    int sw = GetSystemMetrics(SM_CXSCREEN), w = ScaleI(which == 0 ? 190 : (which == 1 ? 230 : 120)), h = ScaleI(which == 0 ? 96 : (which == 1 ? 70 : 120)), x = (g.dkCorner & 1) ? 16 : sw - w - 16, y = 16 + (which ? ScaleI(110) : 0) + (which == 2 ? ScaleI(80) : 0);
     SetRect(r, x, y, x + w, y + h);
 }
 static void DPaint(HDC dc, int w, int h) {
     RECT all, a, r, q; int i, cell = DCell(), isz = cell / 2 > ScaleI(48) ? ScaleI(48) : cell / 2; wchar_t buf[64]; COLORREF tc, sh;
     SetRect(&all, 0, 0, w, h);
-    if (wcscmp(g_wallPath, S_wall) != 0) { wcscpy(g_wallPath, S_wall); if (g_wallBmp) { DeleteObject(g_wallBmp); g_wallBmp = NULL; } if (S_wall[0]) g_wallBmp = LoadPng(S_wall, &g_wallW, &g_wallH); }
+    if (wcscmp(g_wallPath, S_wall) != 0) { wcscpy(g_wallPath, S_wall); if (g_wallBmp) { DeleteObject(g_wallBmp); g_wallBmp = NULL; } if (S_wall[0]) g_wallBmp = LoadImgBig(S_wall, &g_wallW, &g_wallH); }
     FillRectC(dc, 0, 0, w, h, (COLORREF)g.dkBgCol);
     if (g_wallBmp) DrawBmp(dc, g_wallBmp, g_wallW, g_wallH, &all, g.dkWallMode);
     tc = g_wallBmp ? W_ : (Lum((COLORREF)g.dkBgCol) < 140 ? W_ : K_); sh = tc == W_ ? K_ : W_;
+    if (S_wall[0] && !g_wallBmp) { RECT em; SetRect(&em, 10, h - 30, w - 10, h - 6); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, tc); SelectObject(dc, g_fSmall);
+                                   DrawTextW(dc, L"Wallpaper could not be loaded (needs gdiplus.dll in this Wine). Pick a .bmp or check the file.", -1, &em, DT_SINGLELINE | DT_NOPREFIX); }
     SelectObject(dc, g_fTb); SetBkMode(dc, TRANSPARENT);
     if (g.dkIcons) for (i = 0; i < g_ndi; i++) {
         SetRect(&r, g_di[i].x, g_di[i].y, g_di[i].x + cell, g_di[i].y + cell);
@@ -78,6 +86,20 @@ static void DPaint(HDC dc, int w, int h) {
         for (i = 0; i < g_nL[L_FAV] && i < 5; i++) DrawIc(dc, PathIcon(g_L[L_FAV][i].p), r.left + ScaleI(30) + i * ScaleI(42), (r.top + r.bottom) / 2, ScaleI(30));
         if (!g_nL[L_FAV]) { q = r; Txt(dc, L"Favourites appear here", &q, DT_SINGLELINE | DT_VCENTER | DT_CENTER, P.dim); }
     }
+    if (g.dkTileOn && S_dkTile[0]) {                                   /* one pinned tile on the desktop, adjustable transparency */
+        RECT tr; int tw, th, k; HDC m2; HBITMAP b2; DWidgetRect(2, &tr); tw = tr.right - tr.left; th = tr.bottom - tr.top;
+        m2 = CreateCompatibleDC(dc); b2 = CreateCompatibleBitmap(dc, tw, th);
+        if (m2 && b2) {
+            HBITMAP o = (HBITMAP)SelectObject(m2, b2); BLENDFUNCTION bf; RECT lq; wchar_t nb[64]; COLORREF tcol; k = ListFind(L_TILE, S_dkTile);
+            tcol = (k >= 0) ? TileColor(&g_L[L_TILE][k]) : P.tile; FillRectC(m2, 0, 0, tw, th, tcol);
+            DrawIc(m2, PathIcon(S_dkTile), tw / 2, th / 2 - ScaleI(8), ScaleI(44));
+            if (k >= 0 && g_L[L_TILE][k].label[0]) wcsncpy(nb, g_L[L_TILE][k].label, 63); else BaseName(S_dkTile, nb, 64); nb[63] = 0;
+            SetRect(&lq, 4, th - ScaleI(24), tw - 4, th - 2); SelectObject(m2, g_fTb); Txt(m2, nb, &lq, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS, Lum(tcol) < 140 ? W_ : K_);
+            bf.BlendOp = AC_SRC_OVER; bf.BlendFlags = 0; bf.SourceConstantAlpha = (BYTE)(g.dkTileAlpha * 255 / 100); bf.AlphaFormat = 0;
+            AlphaBlend(dc, tr.left, tr.top, tw, th, m2, 0, 0, tw, th, bf); SelectObject(m2, o);
+        }
+        if (b2) DeleteObject(b2); if (m2) DeleteDC(m2);
+    }
     (void)buf; (void)a; (void)h; (void)w;
 }
 static void DesktopLayoutAll(void) {
@@ -88,6 +110,7 @@ static LRESULT CALLBACK DkProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_ERASEBKGND: return 1;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_WINDOWPOSCHANGING: { WINDOWPOS *wp = (WINDOWPOS *)l; wp->hwndInsertAfter = HWND_BOTTOM; wp->flags &= ~SWP_NOZORDER; return 0; }   /* always under every app window */
     case WM_PAINT: {
         PAINTSTRUCT ps; RECT rc; HDC dc = BeginPaint(h, &ps), mem; HBITMAP bm, ob; GetClientRect(h, &rc);
         mem = CreateCompatibleDC(dc); bm = CreateCompatibleBitmap(dc, rc.right, rc.bottom);
@@ -112,17 +135,21 @@ static LRESULT CALLBACK DkProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (g.dkSnap) { d->x = a.left + (d->x - a.left + cell / 2) / cell * cell; d->y = a.top + (d->y - a.top + cell / 2) / cell * cell; if (d->x < a.left) d->x = a.left; if (d->y < a.top) d->y = a.top; }
             DSave(g_dDown); InvalidateRect(h, NULL, FALSE);
         }
+        if (g_dDown < 0 && !g_dMoved && g.dkTileOn && S_dkTile[0]) { RECT tr; POINT p; DWidgetRect(2, &tr); GetCursorPos(&p); ScreenToClient(h, &p); if (PtInRect(&tr, p)) LaunchPath(S_dkTile); }
         g_dDown = -1; return 0;
     case WM_LBUTTONDBLCLK: { int i = DHit((short)LOWORD(l), (short)HIWORD(l)); if (i >= 0) LaunchPath(g_di[i].path); return 0; }
     case WM_RBUTTONUP: {
         HMENU mn = CreatePopupMenu(); POINT pt; int c, i = DHit((short)LOWORD(l), (short)HIWORD(l)); GetCursorPos(&pt);
         if (i >= 0) AppendMenuW(mn, MF_STRING, 1, L"Open");
         AppendMenuW(mn, MF_STRING, 2, L"Refresh"); AppendMenuW(mn, MF_STRING, 3, L"Change wallpaper..."); AppendMenuW(mn, MF_STRING, 4, L"Reset icon positions");
-        AppendMenuW(mn, MF_STRING, 5, L"Personalize / Settings"); AppendMenuW(mn, MF_STRING, 6, L"Turn desktop mode off");
+        AppendMenuW(mn, MF_STRING, 5, L"Personalize / Settings"); AppendMenuW(mn, MF_STRING, 6, L"Turn desktop mode off"); AppendMenuW(mn, MF_STRING, 8, L"Add shortcut...");
+        if (i >= 0 && ListFind(L_DESK, g_di[i].path) >= 0) AppendMenuW(mn, MF_STRING, 7, L"Remove from desktop");
         SetForegroundWindow(h); c = TrackPopupMenu(mn, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, h, NULL); DestroyMenu(mn);
         if (c == 1) LaunchPath(g_di[i].path); else if (c == 2) DesktopLayoutAll();
         else if (c == 3) { wchar_t f[MAX_PATH]; if (MBrowse(h, f, L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.gif\0All files\0*.*\0")) { wcscpy(S_wall, f); MWrS(L"wall", S_wall); InvalidateRect(h, NULL, FALSE); } }
         else if (c == 4) { WritePrivateProfileStringW(L"desk", NULL, NULL, g_mini); DesktopLayoutAll(); }
+        else if (c == 7 && i >= 0) { ListRemove(L_DESK, ListFind(L_DESK, g_di[i].path)); DesktopLayoutAll(); }
+        else if (c == 8) { wchar_t f[MAX_PATH]; if (MBrowse(h, f, L"Programs and shortcuts\0*.exe;*.lnk;*.bat\0All files\0*.*\0")) { ListAdd(L_DESK, f); DesktopLayoutAll(); } }
         else if (c == 5) OpenSettings(); else if (c == 6) { g.dkOn = 0; MWr(L"cfg", L"dkOn", 0); DesktopToggle(); }
         return 0; }
     }
