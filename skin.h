@@ -105,9 +105,14 @@ static void SkinZ(Skin *e) {
             else { SetWindowPos(e->target, e->over, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
         }
     }
-    if (e->active) {                                   /* focused pair must be above other skinned pairs */
-        HWND above = VisPrev(e->over);
-        if (above && IsSkinWnd(above, e) && !(GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TOPMOST && !e->pin)) RaisePair(e);
+    if (e->active) {          /* the focused pair must be above every other window (its own dialogs / tool windows may stay above) */
+        HWND p = VisPrev(e->over); DWORD tp = 0, me = GetCurrentProcessId(); int guard = 0;
+        GetWindowThreadProcessId(e->target, &tp);
+        while (p && guard++ < 10) {
+            DWORD pp = 0; GetWindowThreadProcessId(p, &pp);
+            if (p == e->target || pp == tp || GetWindow(p, GW_OWNER) == e->target || (pp == me && !IsSkinWnd(p, e))) { p = VisPrev(p); continue; }
+            RaisePair(e); break;
+        }
     }
 }
 static void SkinRaise(Skin *e) {

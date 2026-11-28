@@ -3,9 +3,10 @@ static HWND g_tb, g_pv, g_rv, g_fl, g_st, g_dk, g_set, g_msg;
 static HFONT g_fTb, g_fTbB;
 static int g_stOpen;
 
-enum { IT_START, IT_PIN, IT_RUN, IT_DIV, IT_TRAY, IT_CLOCK, IT_DESK, IT_VIEW };
+enum { IT_START, IT_PIN, IT_RUN, IT_DIV, IT_TRAY, IT_CLOCK, IT_DESK, IT_VIEW, IT_SEARCH };
+enum { BK_START, BK_SEARCH, BK_PINS, BK_RUNS, BK_TRAY, BK_CLOCK, BK_VIEW, BK_DESK };   /* movable blocks of the bar */
 typedef struct { HWND h; wchar_t title[96]; HICON ic; wchar_t exe[40]; COLORREF und; BOOL active; DWORD icTick; } RunItem;
-typedef struct { int type, idx, pos, len; } Item;
+typedef struct { int type, idx, pos, len, blk, cs; } Item;      /* blk = movable block, cs = cross size (0 = full bar) */
 static RunItem g_run[64]; static int g_nrun;
 static Item g_it[220]; static int g_nit;
 static RECT g_tbRect;                 /* screen rectangle of the taskbar when shown */
@@ -118,56 +119,61 @@ static BOOL RefreshRun(void) {
 
 /* ---- layout ---- */
 static void ItemRect(int i, RECT *r) {
-    if (g_tbHoriz) SetRect(r, g_it[i].pos, 0, g_it[i].pos + g_it[i].len, g_tbThick);
-    else SetRect(r, 0, g_it[i].pos, g_tbThick, g_it[i].pos + g_it[i].len);
+    int cs = g_it[i].cs, off = 0;
+    if (cs > 0 && cs < g_tbThick) off = (g_tbThick - cs) / 2; else cs = g_tbThick;
+    if (g_tbHoriz) SetRect(r, g_it[i].pos, off, g_it[i].pos + g_it[i].len, off + cs);
+    else SetRect(r, off, g_it[i].pos, off + cs, g_it[i].pos + g_it[i].len);
 }
 static int MinI(int a, int b) { return a < b ? a : b; }
 static int MaxI(int a, int b) { return a > b ? a : b; }
+static void PutItem(int type, int idx, int pos, int len, int blk, int cs) {
+    if (g_nit >= 218) return;
+    g_it[g_nit].type = type; g_it[g_nit].idx = idx; g_it[g_nit].pos = pos; g_it[g_nit].len = len; g_it[g_nit].blk = blk; g_it[g_nit].cs = cs; g_nit++;
+}
+/* The bar is a sequence of blocks (start, search, pinned, running, tray, clock, view, desktop).
+   The order is yours (drag in "Edit layout" mode); every size follows the bar height / position. */
 static void TbLayout(void) {
-    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), i, n = g_nrun, nPin = g_nL[L_TB], nTray = g_nL[L_TRAY];
-    int thick = ScaleI(g.tbHeight), icon = ScaleI(g.tbIcon), pad = ScaleI(4), det = g.tbDetach;
-    int horiz = g.tbPos < 2, lenMax = (horiz ? sw : sh) - 2 * det;
-    int startLen = (horiz && P.startText[0]) ? thick + ScaleI(40) : thick, pinLen = icon + ScaleI(16);
-    int divLen = (nPin > 0 && n > 0) ? ScaleI(10) + g.tbDivider : 0;
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), n = g_nrun, nPin = g_nL[L_TB], nTray = g_nL[L_TRAY];
+    int thick = ScaleI(g.tbHeight), icon = ScaleI(g.tbIcon), pad = ScaleI(4), det = g.tbDetach, horiz = g.tbPos < 2, lenMax = (horiz ? sw : sh) - 2 * det;
+    int showPins = g.tbPinsOn && nPin > 0, showRuns = g.tbRunsOn && n > 0;
+    int startLen = g.tbStart ? (g.stBtnW > 0 ? ScaleI(g.stBtnW) : ((horiz && P.startText[0]) ? thick + ScaleI(40) : thick)) : 0;
+    int startCs = g.stBtnH > 0 ? ScaleI(g.stBtnH) : 0, searchLen = g.tbSearch ? (horiz ? ScaleI(g.srchW) : thick) : 0, pinLen = icon + ScaleI(16);
+    int divLen = (showPins && showRuns) ? ScaleI(10) + g.tbDivider : 0;
     int trayLen = (g.tbTray && nTray) ? (g.trayGrid ? ScaleI(30) : nTray * ScaleI(22) + ScaleI(8)) : 0, viewLen = g.tvOn ? ScaleI(30) : 0;
-    int clockLen = g.tbClock ? (horiz ? ScaleI(g.tbDay ? 100 : 80) : ScaleI(46)) : 0, deskLen = g.tbDesk ? ScaleI(14) : 0;
-    int sysLen = trayLen + clockLen + viewLen + deskLen, fixed = startLen + nPin * pinLen + divLen, want, w = 0, clusterLen, lenBar, pc, ps;
-    int order[4], k, cnt = 0;
+    int clockLen = g.tbClock ? (horiz ? ScaleI(g.tbDate ? (g.tbDay ? 100 : 80) : 64) : ScaleI(46)) : 0, deskLen = g.tbDesk ? ScaleI(g.deskW) : 0;
+    int pinsLen = showPins ? nPin * pinLen : 0, fixed, want, w = 0, runsLen, total, lenBar, freeSp, x, gapRuns, k, bi, order[8];
     g_tbHoriz = horiz; g_tbThick = thick;
+    fixed = startLen + searchLen + pinsLen + divLen + trayLen + clockLen + viewLen + deskLen;
     want = (g.tbTitles && horiz) ? ScaleI(150) : pinLen;
-    if (n > 0) { w = (lenMax - 2 * pad - sysLen - fixed - pad) / n; w = MinI(w, want); w = MaxI(w, icon + ScaleI(10)); }
-    clusterLen = fixed + n * w;
-    lenBar = g.tbAutoW ? MinI(lenMax, clusterLen + sysLen + 3 * pad) : lenMax;
-    if (g.tbAlign == 0) { pc = pad; ps = lenBar - pad - sysLen; }
-    else if (g.tbAlign == 1) { pc = (lenBar - clusterLen) / 2; if (pc + clusterLen > lenBar - sysLen - pad) pc = lenBar - sysLen - pad - clusterLen; if (pc < pad) pc = pad; ps = lenBar - pad - sysLen; }
-    else { pc = lenBar - pad - clusterLen; ps = pad; }
+    if (showRuns) { w = (lenMax - 2 * pad - fixed) / n; w = MinI(w, want); w = MaxI(w, icon + ScaleI(10)); }
+    runsLen = showRuns ? n * w : 0; total = fixed + runsLen;
+    lenBar = g.tbAutoW ? MinI(lenMax, total + 2 * pad) : lenMax;
+    freeSp = lenBar - 2 * pad - total; if (freeSp < 0) freeSp = 0;
+    for (k = 0; k < 8; k++) order[k] = (&g.sq0)[g.tbAlign == 2 ? 7 - k : k];          /* right alignment mirrors the order */
+    x = pad + ((g.tbAlign == 1 && !g.tbAutoW) ? freeSp / 2 : 0); gapRuns = (g.tbAlign == 1 && !g.tbAutoW) ? 0 : freeSp;
     g_nit = 0;
-    {   int total = 1 + nPin + (divLen ? 1 : 0) + n, x = pc, rev = (g.tbAlign == 2);
-        for (k = 0; k < total; k++) {
-            int lk = rev ? total - 1 - k : k, type, idx = 0, len;
-            if (lk == 0) { type = IT_START; len = startLen; }
-            else if (lk <= nPin) { type = IT_PIN; idx = lk - 1; len = pinLen; }
-            else if (divLen && lk == nPin + 1) { type = IT_DIV; len = divLen; }
-            else { type = IT_RUN; idx = lk - nPin - 1 - (divLen ? 1 : 0); len = w; }
-            g_it[g_nit].type = type; g_it[g_nit].idx = idx; g_it[g_nit].pos = x; g_it[g_nit].len = len; g_nit++; x += len;
+    for (bi = 0; bi < 8; bi++) {
+        switch (order[bi]) {
+        case BK_START: if (startLen) { PutItem(IT_START, 0, x, startLen, BK_START, startCs); x += startLen; } break;
+        case BK_SEARCH: if (searchLen) { PutItem(IT_SEARCH, 0, x, searchLen, BK_SEARCH, 0); x += searchLen; } break;
+        case BK_PINS: if (showPins) for (k = 0; k < nPin; k++) { PutItem(IT_PIN, k, x, pinLen, BK_PINS, 0); x += pinLen; } break;
+        case BK_RUNS:
+            if (divLen) { PutItem(IT_DIV, 0, x, divLen, BK_RUNS, 0); x += divLen; }
+            if (showRuns) for (k = 0; k < n; k++) { PutItem(IT_RUN, k, x, w, BK_RUNS, 0); x += w; }
+            x += gapRuns; break;
+        case BK_TRAY: if (trayLen) { PutItem(IT_TRAY, 0, x, trayLen, BK_TRAY, 0); x += trayLen; } break;
+        case BK_CLOCK: if (clockLen) { PutItem(IT_CLOCK, 0, x, clockLen, BK_CLOCK, 0); x += clockLen; } break;
+        case BK_VIEW: if (viewLen) { PutItem(IT_VIEW, 0, x, viewLen, BK_VIEW, 0); x += viewLen; } break;
+        case BK_DESK: if (deskLen) { PutItem(IT_DESK, 0, x, deskLen, BK_DESK, 0); x += deskLen; } break;
         }
     }
-    if (trayLen) order[cnt++] = IT_TRAY;
-    if (clockLen) order[cnt++] = IT_CLOCK;
-    if (viewLen) order[cnt++] = IT_VIEW;
-    if (deskLen) order[cnt++] = IT_DESK;
-    {   int x = ps;
-        for (k = 0; k < cnt; k++) {
-            int t = order[g.tbAlign == 2 ? cnt - 1 - k : k], len = (t == IT_TRAY) ? trayLen : (t == IT_CLOCK ? clockLen : (t == IT_VIEW ? viewLen : deskLen));
-            g_it[g_nit].type = t; g_it[g_nit].idx = 0; g_it[g_nit].pos = x; g_it[g_nit].len = len; g_nit++; x += len;
-        }
-    }
+    (void)runsLen;
     if (horiz) {
-        int x = g.tbAutoW ? (g.tbAlign == 0 ? det : (g.tbAlign == 1 ? (sw - lenBar) / 2 : sw - lenBar - det)) : det;
-        SetRect(&g_tbRect, x, g.tbPos == 0 ? sh - thick - det : det, x + lenBar, (g.tbPos == 0 ? sh - thick - det : det) + thick);
+        int xx = g.tbAutoW ? (g.tbAlign == 0 ? det : (g.tbAlign == 1 ? (sw - lenBar) / 2 : sw - lenBar - det)) : det;
+        SetRect(&g_tbRect, xx, g.tbPos == 0 ? sh - thick - det : det, xx + lenBar, (g.tbPos == 0 ? sh - thick - det : det) + thick);
     } else {
-        int y = g.tbAutoW ? (g.tbAlign == 0 ? det : (g.tbAlign == 1 ? (sh - lenBar) / 2 : sh - lenBar - det)) : det;
-        SetRect(&g_tbRect, g.tbPos == 2 ? det : sw - thick - det, y, (g.tbPos == 2 ? det : sw - thick - det) + thick, y + lenBar);
+        int yy = g.tbAutoW ? (g.tbAlign == 0 ? det : (g.tbAlign == 1 ? (sh - lenBar) / 2 : sh - lenBar - det)) : det;
+        SetRect(&g_tbRect, g.tbPos == 2 ? det : sw - thick - det, yy, (g.tbPos == 2 ? det : sw - thick - det) + thick, yy + lenBar);
     }
 }
 static int TbHit(int x, int y, int *sub) {
@@ -216,6 +222,12 @@ static void TbPaint(HDC dc, int w, int h) {
             ix = wide ? r.left + ScaleI(8) + icon / 2 : (r.left + r.right) / 2;
             DrawIc(dc, ru->ic, ix, (r.top + r.bottom) / 2, icon);
             if (wide) { q = r; q.left = ix + icon / 2 + ScaleI(6); q.right -= ScaleI(4); Txt(dc, ru->title, &q, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, P.txt); }
+            if (g.tbMulti) {                          /* several windows of one program: stacked lines under the button */
+                int k2, cnt = 0; COLORREF mc = Blend(ru->und, P.barA, 35);
+                for (k2 = 0; k2 < g_nrun; k2++) if (!_wcsicmp(g_run[k2].exe, ru->exe)) cnt++;
+                if (cnt > 1) { int b = r.bottom - 1; if (g_tbHoriz && g.tbPos != 1) { FillRectC(dc, r.left + 9, b - 6, r.right - 9, b - 5, mc); if (cnt > 2) FillRectC(dc, r.left + 13, b - 9, r.right - 13, b - 8, mc); }
+                               else if (g_tbHoriz) { FillRectC(dc, r.left + 9, r.top + 5, r.right - 9, r.top + 6, mc); } else { FillRectC(dc, r.right - 7, r.top + 9, r.right - 6, r.bottom - 9, mc); } }
+            }
             if (g.tbUnder) {
                 COLORREF uc = g.tbUnderAdapt ? ru->und : P.acc; int uh = g.tbUnderH; if (!ru->active) uc = Blend(uc, P.barA, 45);
                 if (g_tbHoriz) { if (g.tbPos == 1) FillRectC(dc, r.left + 4, r.top, r.right - 4, r.top + uh, uc); else FillRectC(dc, r.left + 4, r.bottom - uh, r.right - 4, r.bottom, uc); }
@@ -226,6 +238,12 @@ static void TbPaint(HDC dc, int w, int h) {
             int th = g.tbDivider; COLORREF c = P.dim;
             if (g_tbHoriz) FillRectC(dc, (r.left + r.right) / 2 - th / 2, r.top + ScaleI(6), (r.left + r.right) / 2 - th / 2 + th, r.bottom - ScaleI(6), c);
             else FillRectC(dc, r.left + ScaleI(6), (r.top + r.bottom) / 2 - th / 2, r.right - ScaleI(6), (r.top + r.bottom) / 2 - th / 2 + th, c);
+            break; }
+        case IT_SEARCH: {
+            RECT sb = r; InflateRect(&sb, g_tbHoriz ? -ScaleI(3) : -ScaleI(4), g_tbHoriz ? -ScaleI(6) : -ScaleI(3));
+            RRect(dc, &sb, ScaleI(14), hot ? Blend(P.barA, P.txt, 22) : Blend(P.barA, P.txt, 12), Blend(P.barA, P.txt, 30));
+            q = sb; q.right = q.left + (sb.bottom - sb.top); DrawUiIcon(dc, UI_SEARCH, &q, P.dim);
+            if (g_tbHoriz) { q = sb; q.left += (sb.bottom - sb.top) + 2; Txt(dc, L"Type here to search", &q, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, P.dim); }
             break; }
         case IT_VIEW: BtnBg(dc, &r, hot, FALSE, dn); DrawUiIcon(dc, UI_SYSTEM, &r, P.txt); break;
         case IT_TRAY: if (g.trayGrid) { BtnBg(dc, &r, hot, FALSE, dn); DrawUiIcon(dc, UI_PROGRAMS, &r, P.txt); break; } {
@@ -242,7 +260,7 @@ static void TbPaint(HDC dc, int w, int h) {
             GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, NULL, dt, 24);
             GetDateFormatW(LOCALE_USER_DEFAULT, 0, &st, L"ddd", dy, 12);
             BtnBg(dc, &r, hot, FALSE, FALSE);
-            if (g_tbHoriz) { _snwprintf(buf, 79, g.tbDay ? L"%ls\n%ls %ls" : L"%ls\n%ls", tm, dy, dt); }
+            if (g_tbHoriz && g.tbDate) { _snwprintf(buf, 79, g.tbDay ? L"%ls\n%ls %ls" : L"%ls\n%ls", tm, dy, dt); }
             else { _snwprintf(buf, 79, L"%ls", tm); }
             buf[79] = 0; Txt(dc, buf, &r, DT_CENTER | DT_VCENTER | (g_tbHoriz ? 0 : DT_SINGLELINE), P.txt);
             break; }
@@ -251,5 +269,6 @@ static void TbPaint(HDC dc, int w, int h) {
             if (g_tbHoriz) FillRectC(dc, r.left, r.top + 2, r.left + 1, r.bottom - 2, P.dim); else FillRectC(dc, r.left + 2, r.top, r.right - 2, r.top + 1, P.dim);
             break; }
         }
+        if (g.tbEdit) { HBRUSH eb = CreateSolidBrush(P.acc); FrameRect(dc, &r, eb); DeleteObject(eb); }
     }
 }

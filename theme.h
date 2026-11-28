@@ -287,6 +287,7 @@ static const wchar_t *SYSKEY[] = { L"Scrollbar", L"ActiveTitle", L"InactiveTitle
     L"HotTrackingColor", L"GradientActiveTitle", L"GradientInactiveTitle", L"MenuHilight", L"MenuBar" };
 #define NSYS ((int)(sizeof SYSIDX / sizeof SYSIDX[0]))
 
+static COLORREF g_wcOv[40]; static BYTE g_wcOn[40]; static int g_wcScroll, g_wcMenuH;   /* per-element Wine control colour overrides */
 static void SysValues(const Theme *t, COLORREF *v) {
     v[0] = t->sScroll; v[1] = t->tTop; v[2] = t->tTopI; v[3] = t->sFace; v[4] = t->sWindow;
     v[5] = t->border; v[6] = t->sText; v[7] = t->sText; v[8] = t->txtA; v[9] = t->border;
@@ -329,12 +330,13 @@ static void ApplySystemLook(const Theme *t) {
     COLORREF v[NSYS]; NONCLIENTMETRICSW n; int idx[NSYS], i;
     BackupSystemLook();
     SysValues(t, v);
-    for (i = 0; i < NSYS; i++) idx[i] = SYSIDX[i];
+    for (i = 0; i < NSYS; i++) { idx[i] = SYSIDX[i]; if (g_wcOn[i]) v[i] = g_wcOv[i]; }
     SetSysColors(NSYS, idx, v);
     PersistColors(v);
     if (GetNcm(&n)) {
         n.iScrollWidth = n.iScrollHeight = t->scrollW; n.iMenuHeight = t->menuH; n.iMenuWidth = t->menuH;
         n.iBorderWidth = t->borderW; n.iCaptionHeight = t->height; n.iCaptionWidth = t->height;
+        if (g_wcScroll > 0) n.iScrollWidth = n.iScrollHeight = g_wcScroll; if (g_wcMenuH > 0) { n.iMenuHeight = g_wcMenuH; n.iMenuWidth = g_wcMenuH; }
         SetLf(&n.lfMenuFont, t); SetLf(&n.lfStatusFont, t); SetLf(&n.lfMessageFont, t); SetLf(&n.lfCaptionFont, t);
         n.lfCaptionFont.lfWeight = t->bold ? FW_BOLD : FW_NORMAL;
         SystemParametersInfoW(SPI_SETNONCLIENTMETRICS, n.cbSize, &n, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);

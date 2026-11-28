@@ -85,12 +85,13 @@ static void PaintRaised(HDC dc, const RECT *r, COLORREF face) {
     FillRectC(dc, r->left, r->top, r->right - 1, r->top + 1, W_); FillRectC(dc, r->left, r->top, r->left + 1, r->bottom - 1, W_);
     FillRectC(dc, r->left, r->bottom - 1, r->right, r->bottom, RGB(64,64,64)); FillRectC(dc, r->right - 1, r->top, r->right, r->bottom, RGB(64,64,64));
 }
-static void RRect(HDC dc, const RECT *r, int rad, COLORREF fill, COLORREF line) {
+static void RRectR(HDC dc, const RECT *r, int rad, COLORREF fill, COLORREF line) {
     HPEN p = CreatePen(PS_SOLID, 1, line); HBRUSH b = CreateSolidBrush(fill);
     HPEN op = (HPEN)SelectObject(dc, p); HBRUSH ob = (HBRUSH)SelectObject(dc, b);
     RoundRect(dc, r->left, r->top, r->right, r->bottom, rad, rad);
     SelectObject(dc, ob); SelectObject(dc, op); DeleteObject(b); DeleteObject(p);
 }
+static void RRect(HDC dc, const RECT *r, int rad, COLORREF fill, COLORREF line) { RRectR(dc, r, g.uiStyle ? rad : 0, fill, line); }   /* Windows 10 look = square */
 static void Disc(HDC dc, int cx, int cy, int r, COLORREF fill, COLORREF line) {
     HPEN p = CreatePen(PS_SOLID, 1, line); HBRUSH b = CreateSolidBrush(fill);
     HPEN op = (HPEN)SelectObject(dc, p); HBRUSH ob = (HBRUSH)SelectObject(dc, b);
@@ -108,44 +109,11 @@ static void EdgeShadow(HDC dc, const RECT *r) {
     }
 }
 
-/* ---- Start button presets (18) ---- */
-static void DrawStartIcon(HDC dc, const RECT *rc, int p, COLORREF col, COLORREF bg) {
-    int cx = (rc->left + rc->right) / 2, cy = (rc->top + rc->bottom) / 2, s = (rc->bottom - rc->top < rc->right - rc->left ? rc->bottom - rc->top : rc->right - rc->left) / 2 - 3, i, j;
-    HPEN pen = CreatePen(PS_SOLID, 2, col), op; HBRUSH br = CreateSolidBrush(col), nb = (HBRUSH)GetStockObject(NULL_BRUSH), ob; POINT pt[10];
-    static const int SX[10] = { 0, 24, 95, 38, 59, 0, -59, -38, -95, -24 }, SY[10] = { -100, -32, -31, 12, 81, 40, 81, 12, -31, -32 };
-    if (s < 5) s = 5;
-    op = (HPEN)SelectObject(dc, pen); ob = (HBRUSH)SelectObject(dc, nb);
-    switch (p) {
-    case 0: case 3: { int g2 = (p == 0 ? 1 : 3), a = s - g2 / 2 - 1; SelectObject(dc, br);
-        Rectangle(dc, cx - s, cy - s, cx - g2, cy - g2); Rectangle(dc, cx + g2, cy - s, cx + s, cy - g2);
-        Rectangle(dc, cx - s, cy + g2, cx - g2, cy + s); Rectangle(dc, cx + g2, cy + g2, cx + s, cy + s); (void)a; break; }
-    case 1: case 2: { COLORREF cs[4]; cs[0] = RGB(240,80,50); cs[1] = RGB(120,200,60); cs[2] = RGB(60,150,240); cs[3] = RGB(250,200,40);
-        if (p == 2) { SelectObject(dc, ob); Disc(dc, cx, cy, s + 2, Blend(bg, RGB(80,150,240), 70), W_); SelectObject(dc, nb); }
-        for (i = 0; i < 4; i++) { int x0 = cx + (i % 2 ? 1 : -s + (p == 2 ? 2 : 0)), y0 = cy + (i / 2 ? 1 : -s + (p == 2 ? 2 : 0)), w2 = (p == 2 ? s - 3 : s - 1);
-            FillRectC(dc, x0, y0, x0 + w2, y0 + w2, cs[i]); } break; }
-    case 4: SelectObject(dc, nb); Ellipse(dc, cx - s, cy - s, cx + s + 1, cy + s + 1);
-        SelectObject(dc, br); Ellipse(dc, cx - 2, cy - s - 2, cx + 3, cy - s + 3); Ellipse(dc, cx - s - 2, cy + s / 2 - 2, cx - s + 3, cy + s / 2 + 3); Ellipse(dc, cx + s - 2, cy + s / 2 - 2, cx + s + 3, cy + s / 2 + 3); break;
-    case 5: SelectObject(dc, br); pt[0].x = cx; pt[0].y = cy - s; pt[1].x = cx + s; pt[1].y = cy + s; pt[2].x = cx + s / 3; pt[2].y = cy + s - 1; pt[3].x = cx; pt[3].y = cy + s / 3;
-        pt[4].x = cx - s / 3; pt[4].y = cy + s - 1; pt[5].x = cx - s; pt[5].y = cy + s; Polygon(dc, pt, 6); break;
-    case 6: SelectObject(dc, br); Ellipse(dc, cx - s, cy - s / 2, cx + s + 1, cy + s); SelectObject(dc, nb); MoveToEx(dc, cx, cy - s, NULL); LineTo(dc, cx, cy + s / 2); break;
-    case 7: SelectObject(dc, br); Ellipse(dc, cx - s + 2, cy - s / 2, cx + s - 1, cy + s); Ellipse(dc, cx - s, cy - s, cx - s / 3, cy - s / 4); Ellipse(dc, cx + s / 3, cy - s, cx + s + 1, cy - s / 4); break;
-    case 8: SelectObject(dc, nb); Ellipse(dc, cx - s, cy - s, cx + s + 1, cy + s + 1); Ellipse(dc, cx - s / 2, cy - s / 2, cx + s / 2 + 1, cy + s / 2 + 1); Arc(dc, cx - s / 4, cy - s / 4, cx + s / 4, cy + s / 4, cx, cy - s / 4, cx - s / 4, cy); break;
-    case 9: { HFONT f = CreateFontW(-s * 2, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Arial"), of; RECT r2 = *rc;
-        SelectObject(dc, nb); Ellipse(dc, cx - s - 1, cy - s - 1, cx + s + 2, cy + s + 2);
-        of = (HFONT)SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, col); DrawTextW(dc, L"K", 1, &r2, DT_SINGLELINE | DT_VCENTER | DT_CENTER); SelectObject(dc, of); DeleteObject(f); break; }
-    case 10: SelectObject(dc, br); for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) Ellipse(dc, cx - s + i * s - 1, cy - s + j * s - 1, cx - s + i * s + 3, cy - s + j * s + 3); break;
-    case 11: for (i = -1; i <= 1; i++) { MoveToEx(dc, cx - s, cy + i * (s / 2 + 1), NULL); LineTo(dc, cx + s + 1, cy + i * (s / 2 + 1)); } break;
-    case 12: pt[0].x = cx; pt[0].y = cy - s; pt[1].x = cx + s; pt[1].y = cy; pt[2].x = cx; pt[2].y = cy + s; pt[3].x = cx - s; pt[3].y = cy; SelectObject(dc, br); Polygon(dc, pt, 4); break;
-    case 13: SelectObject(dc, br); for (i = 0; i < 10; i++) { pt[i].x = cx + SX[i] * (s + 2) / 100; pt[i].y = cy + SY[i] * (s + 2) / 100 + 1; } Polygon(dc, pt, 10); break;
-    case 14: SelectObject(dc, br); Ellipse(dc, cx - s, cy - s, cx + 1, cy + 1); Ellipse(dc, cx, cy - s, cx + s + 1, cy + 1);
-        pt[0].x = cx - s + 1; pt[0].y = cy - 1; pt[1].x = cx + s; pt[1].y = cy - 1; pt[2].x = cx; pt[2].y = cy + s; Polygon(dc, pt, 3); break;
-    case 15: SelectObject(dc, br); Ellipse(dc, cx - s, cy - s, cx + s + 1, cy + s + 1); break;
-    case 16: { HFONT f = CreateFontW(-s * 2 + 2, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Arial"), of; RECT r2 = *rc;
-        of = (HFONT)SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, col); DrawTextW(dc, L"S", 1, &r2, DT_SINGLELINE | DT_VCENTER | DT_CENTER); SelectObject(dc, of); DeleteObject(f); break; }
-    default: { HFONT f = CreateFontW(-s * 2, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Arial"), of; RECT r2 = *rc;
-        of = (HFONT)SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, col); DrawTextW(dc, L"M", 1, &r2, DT_SINGLELINE | DT_VCENTER | DT_CENTER); SelectObject(dc, of); DeleteObject(f); break; }
-    }
-    SelectObject(dc, ob); SelectObject(dc, op); DeleteObject(pen); DeleteObject(br);
+/* ---- Start button: nine boxes (3 x 3) ---- */
+static void DrawNineBoxes(HDC dc, const RECT *rc, COLORREF col) {
+    int cx = (rc->left + rc->right) / 2, cy = (rc->top + rc->bottom) / 2, s = (rc->bottom - rc->top < rc->right - rc->left ? rc->bottom - rc->top : rc->right - rc->left) / 2 - 4, gap = 2, bs, i, j;
+    if (s < 6) s = 6; bs = (2 * s - 2 * gap) / 3; if (bs < 2) bs = 2;
+    for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) { int x = cx - s + i * (bs + gap), y = cy - s + j * (bs + gap); FillRectC(dc, x, y, x + bs, y + bs, col); }
 }
 
 /* user supplied .png/.ico/image for any icon (slots 0..10 = UI_* kinds, 11 = start button) */
@@ -172,16 +140,17 @@ static BOOL DrawSlotImg(HDC dc, int slot, const RECT *rc) {
 }
 static void DrawStartBtn(HDC dc, const RECT *rc, COLORREF col, COLORREF bg) {
     if (DrawSlotImg(dc, 11, rc)) return;
-    DrawStartIcon(dc, rc, g.stIcon, col, bg);
+    DrawNineBoxes(dc, rc, g.ic11 ? (COLORREF)g.ic11 : col); (void)bg;
 }
 
 /* ---- Vertical-bar / panel icons: 15 presets = 5 frames x 3 weights ---- */
 enum { UI_POWER, UI_SETTINGS, UI_RUN, UI_PROGRAMS, UI_SYSTEM, UI_LIST, UI_TILES, UI_ADD, UI_SEARCH, UI_DESK, UI_USER };
 static void DrawUiIcon(HDC dc, int kind, const RECT *rc, COLORREF col) {
     if (DrawSlotImg(dc, kind, rc)) return;
+    { int cust = (kind >= 0 && kind < 12) ? (&g.ic0)[kind] : 0; if (cust) col = (COLORREF)cust; }
     int cx = (rc->left + rc->right) / 2, cy = (rc->top + rc->bottom) / 2, f = g.pIcon % 5, wt = g.pIcon / 5 + 1, q = 6, i;
     int fh = (rc->bottom - rc->top < rc->right - rc->left ? rc->bottom - rc->top : rc->right - rc->left) / 2 - 1;
-    COLORREF gc = g.pTint ? col : RGB(200,200,200), ink = gc; HPEN pen, op; HBRUSH br, nb = (HBRUSH)GetStockObject(NULL_BRUSH), ob; POINT p[4];
+    COLORREF gc = (g.pTint || (kind >= 0 && kind < 12 && (&g.ic0)[kind])) ? col : RGB(200,200,200), ink = gc; HPEN pen, op; HBRUSH br, nb = (HBRUSH)GetStockObject(NULL_BRUSH), ob; POINT p[4];
     if (fh > 14) fh = 14;
     if (f == 1 || f == 3) { HPEN fp = CreatePen(PS_SOLID, 1, gc); HPEN o2 = (HPEN)SelectObject(dc, fp); HBRUSH b2 = (HBRUSH)SelectObject(dc, nb);
         if (f == 1) Ellipse(dc, cx - fh, cy - fh, cx + fh + 1, cy + fh + 1); else RoundRect(dc, cx - fh, cy - fh, cx + fh + 1, cy + fh + 1, 8, 8);

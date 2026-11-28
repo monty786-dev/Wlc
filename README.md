@@ -1,4 +1,4 @@
-# Taskbar & Desktop by Monty  (for Winlator / Wine)
+# Taskbar & Desktop V1.0 by Monty  (for Winlator / Wine)
 
 Star / support: https://github.com/monty786-dev/Winlator-Wine-Look-changer
 

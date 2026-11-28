@@ -162,6 +162,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
     wc.lpfnWndProc = TvProc; wc.lpszClassName = L"MontyTv"; RegisterClassExW(&wc);
     wc.lpfnWndProc = TgProc; wc.lpszClassName = L"MontyTg"; RegisterClassExW(&wc);
     wc.lpfnWndProc = InProc; wc.lpszClassName = L"MontyIn"; wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1); RegisterClassExW(&wc); wc.hbrBackground = NULL;
+    wc.lpfnWndProc = AboutProc; wc.lpszClassName = L"MontyAbout"; wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1); RegisterClassExW(&wc); wc.hbrBackground = NULL;
     wc.lpfnWndProc = DkProc; wc.lpszClassName = L"MontyDk"; wc.style = CS_DBLCLKS; RegisterClassExW(&wc);
     wc.lpfnWndProc = SetProc; wc.lpszClassName = L"MontySet"; wc.style = 0; wc.hIcon = LoadIconW(NULL, IDI_APPLICATION); RegisterClassExW(&wc);
 
@@ -192,6 +193,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
     SetTimer(g_msg, MT_RUN, 400, NULL); SetTimer(g_msg, MT_CLOCK, 10000, NULL); SetTimer(g_msg, MT_LOGIC, 250, NULL);
     SetTimer(g_msg, MT_KBD, 250, NULL); SetTimer(g_msg, MT_HIDEW, 2000, NULL); SetTimer(g_msg, MT_SYNC, 15, NULL); SetTimer(g_msg, MT_SCAN, 200, NULL);
     if (openSet || (!bg && g.openSet)) OpenSettings();
+    CheckAbout();
 
     while (GetMessageW(&msg, NULL, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     return (int)msg.wParam;

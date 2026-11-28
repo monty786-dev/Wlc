@@ -142,3 +142,40 @@ static void SetAutostart(int on) {
     } else RegDeleteValueW(k, L"MontyShell");
     RegCloseKey(k);
 }
+
+/* ---------- About / support (first run and every 15 days) ---------- */
+#define URL_GH L"https://github.com/monty786-dev/Winlator-Wine-Look-changer"
+static HWND g_about;
+static LRESULT CALLBACK AboutProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps; RECT rc, q, band; HDC dc = BeginPaint(h, &ps); GetClientRect(h, &rc);
+        FillRectC(dc, 0, 0, rc.right, rc.bottom, P.panel);
+        SetRect(&band, 0, 0, rc.right, ScaleI(78)); FillRectC(dc, 0, 0, rc.right, band.bottom, P.acc);
+        { HFONT big = MakeFont(S_font, ScaleI(26), 1), of = (HFONT)SelectObject(dc, big); q = band; q.left = 20; Txt(dc, L"Taskbar & Desktop  V1.0", &q, DT_SINGLELINE | DT_VCENTER, P.accTxt); SelectObject(dc, of); DeleteObject(big); }
+        SelectObject(dc, g_fTb);
+        q.left = 20; q.right = rc.right - 20; q.top = band.bottom + 16; q.bottom = q.top + ScaleI(26); Txt(dc, L"Made & Developed by Monty", &q, DT_SINGLELINE | DT_VCENTER, P.panelTxt);
+        q.top = q.bottom + 8; q.bottom = q.top + ScaleI(44); Txt(dc, L"Give the project a star on GitHub and support the development:", &q, DT_WORDBREAK, P.panelTxt);
+        q.top = q.bottom + 4; q.bottom = q.top + ScaleI(44); Txt(dc, URL_GH, &q, DT_WORDBREAK, P.acc);
+        q.top = q.bottom + 10; q.bottom = q.top + ScaleI(60); Txt(dc, L"Made for Winlator (Wine). Please report bugs and ideas on GitHub - thank you!", &q, DT_WORDBREAK, P.panelDim);
+        EndPaint(h, &ps); return 0; }
+    case WM_COMMAND:
+        if (LOWORD(w) == 1) ShellExecuteW(NULL, L"open", URL_GH, NULL, NULL, SW_SHOWNORMAL); else if (LOWORD(w) == 2) DestroyWindow(h);
+        return 0;
+    case WM_DESTROY: g_about = NULL; return 0;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+static void AboutShow(void) {
+    int sw = GetSystemMetrics(SM_CXSCREEN), W = ScaleI(440), H = ScaleI(370);
+    if (g_about) { SetForegroundWindow(g_about); return; }
+    g_about = CreateWindowExW(WS_EX_TOPMOST, L"MontyAbout", L"About", WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, (sw - W) / 2, ScaleI(60), W, H, NULL, NULL, g_inst, NULL);
+    if (!g_about) return;
+    CreateWindowExW(0, L"BUTTON", L"Open GitHub (star the project)", WS_CHILD | WS_VISIBLE, 20, H - ScaleI(140), W - 56, ScaleI(48), g_about, (HMENU)(INT_PTR)1, g_inst, NULL);
+    CreateWindowExW(0, L"BUTTON", L"Close", WS_CHILD | WS_VISIBLE, 20, H - ScaleI(84), W - 56, ScaleI(44), g_about, (HMENU)(INT_PTR)2, g_inst, NULL);
+}
+static void CheckAbout(void) {                           /* first run, then again after 15 days */
+    long last = (long)MRd(L"app", L"lastAbout", 0), now = (long)time(NULL);
+    if (last == 0 || now - last > 15L * 86400L) { AboutShow(); MWr(L"app", L"lastAbout", (int)now); }
+}
