@@ -22,7 +22,7 @@ typedef struct { UINT ver; void *cb; BOOL sbt, sec; } GdipInput;
 typedef struct { INT x, y, w, h; } GdipRect;
 typedef struct { UINT w, h; INT stride; INT fmt; void *scan0; UINT_PTR res; } GdipData;
 
-static HBITMAP LoadPng(const wchar_t *path, int *pw, int *ph) {
+static HBITMAP LoadPngMax(const wchar_t *path, int *pw, int *ph, int maxd) {
     static HMODULE gp; static int init; static ULONG_PTR tok;
     static PFN_FromFile fFile; static PFN_Dim fW, fH; static PFN_Lock fLock; static PFN_Unlock fUnlock; static PFN_Dispose fDisp;
     void *bmp = NULL; UINT w = 0, h = 0; GdipRect r; GdipData bd; BITMAPINFO bi; void *bits = NULL; HBITMAP hb; UINT y;
@@ -42,19 +42,30 @@ static HBITMAP LoadPng(const wchar_t *path, int *pw, int *ph) {
     if (!gp) return NULL;
     if (fFile(path, &bmp) != 0 || !bmp) return NULL;
     fW(bmp, &w); fH(bmp, &h);
-    if (!w || !h || w > 1024 || h > 1024) { fDisp(bmp); return NULL; }
+    if (!w || !h || w > 16384 || h > 16384 || (double)w * (double)h > 48000000.0) { fDisp(bmp); return NULL; }
     r.x = 0; r.y = 0; r.w = (INT)w; r.h = (INT)h;
     memset(&bd, 0, sizeof bd);
     if (fLock(bmp, &r, 1, 0xE200B /* 32bpp PARGB */, &bd) != 0) { fDisp(bmp); return NULL; }
     memset(&bi, 0, sizeof bi);
     bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = (LONG)w; bi.bmiHeader.biHeight = -(LONG)h;
     bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
-    hb = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (hb && bits) for (y = 0; y < h; y++) memcpy((BYTE *)bits + (size_t)y * w * 4, (BYTE *)bd.scan0 + (ptrdiff_t)y * bd.stride, (size_t)w * 4);
-    fUnlock(bmp, &bd); fDisp(bmp);
-    *pw = (int)w; *ph = (int)h;
+    {   UINT dw = w, dh = h;                                   /* large photos are sampled down to maxd */
+        if ((int)w > maxd || (int)h > maxd) { if (w >= h) { dw = (UINT)maxd; dh = h * (UINT)maxd / w; } else { dh = (UINT)maxd; dw = w * (UINT)maxd / h; } }
+        if (dw < 1) dw = 1; if (dh < 1) dh = 1;
+        bi.bmiHeader.biWidth = (LONG)dw; bi.bmiHeader.biHeight = -(LONG)dh;
+        hb = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+        if (hb && bits) {
+            if (dw == w && dh == h) for (y = 0; y < h; y++) memcpy((BYTE *)bits + (size_t)y * w * 4, (BYTE *)bd.scan0 + (ptrdiff_t)y * bd.stride, (size_t)w * 4);
+            else { UINT x; for (y = 0; y < dh; y++) { const UINT32 *srow = (const UINT32 *)((BYTE *)bd.scan0 + (ptrdiff_t)(y * h / dh) * bd.stride); UINT32 *drow = (UINT32 *)bits + (size_t)y * dw;
+                                                         for (x = 0; x < dw; x++) drow[x] = srow[x * w / dw]; } }
+        }
+        fUnlock(bmp, &bd); fDisp(bmp);
+        *pw = (int)dw; *ph = (int)dh;
+    }
     return hb;
 }
+static HBITMAP LoadPng(const wchar_t *path, int *pw, int *ph) { return LoadPngMax(path, pw, ph, 1024); }
+static HBITMAP LoadImgBig(const wchar_t *path, int *pw, int *ph) { return LoadPngMax(path, pw, ph, 2048); }   /* wallpapers, panel pictures */
 
 static Img *ImgGet(const wchar_t *rel) {
     wchar_t apath[MAX_PATH], *dot; int i; Img *im;
