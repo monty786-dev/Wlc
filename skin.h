@@ -30,7 +30,7 @@ static const wchar_t *BTN_TIPS[BT_COUNT] = { L"Close", L"Maximize / Restore", L"
 typedef struct Skin {
     HWND target, over; LONG origStyle; int H, state, hide;      /* state 0 normal, 1 maximised, 2 snapped */
     RECT restore; int hot, down;
-    BOOL pin, pinned, active, dragging, shaded;
+    BOOL pin, pinned, active, dragging, shaded, wasHidden;
     POINT dragStart; RECT dragRect;
     wchar_t title[256]; HICON icon, exeIcon;
     DWORD iconTick, titleTick, pinTick, fade0; int lastW, lastH; HWND lastFg;
@@ -344,10 +344,16 @@ static void SkinSync(Skin *e) {
     RECT tr, orc; HWND fg; BOOL act, hidden; int w, x, y; DWORD now = GetTickCount();
     if (!IsWindow(e->target)) { SkinDestroy(e, FALSE); return; }
     hidden = e->shaded ? FALSE : (IsIconic(e->target) || !IsWindowVisible(e->target));
-    if (hidden) { if (IsWindowVisible(e->over)) ShowWindow(e->over, SW_HIDE); return; }
+    if (hidden) { e->wasHidden = TRUE; if (IsWindowVisible(e->over)) ShowWindow(e->over, SW_HIDE); return; }
     if (!GetWindowRect(e->target, &tr)) return;
     w = tr.right - tr.left; x = tr.left; y = tr.top - e->H;
     if (!IsWindowVisible(e->over)) { ShowWindow(e->over, SW_SHOWNOACTIVATE); InvalidateRect(e->over, NULL, FALSE); }
+    if (e->wasHidden) {          /* came back from minimize / restore: re-attach exactly and stack the bar above its window */
+        e->wasHidden = FALSE;
+        SetWindowPos(e->over, NULL, x, y, w, e->H, SWP_NOACTIVATE | SWP_NOZORDER);
+        InvalidateRect(e->over, NULL, FALSE);
+        if (!e->dragging) { HWND fgw = GetForegroundWindow(); if (fgw == e->target || fgw == e->over) RaisePair(e); else SkinZ(e); }
+    }
     if (!e->dragging && (!GetWindowRect(e->over, &orc) || orc.left != x || orc.top != y || orc.right - orc.left != w || orc.bottom - orc.top != e->H)) {
         SetWindowPos(e->over, NULL, x, y, w, e->H, SWP_NOACTIVATE | SWP_NOZORDER);
         if (!GetWindowRect(e->over, &orc) || orc.right - orc.left != w) InvalidateRect(e->over, NULL, FALSE);

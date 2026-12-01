@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <wchar.h>
+#include <string.h>
 
 #define KEY_APP  L"Software\\MontyShell"
 #define KEY_UNIN L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MontyShell"
@@ -71,7 +72,7 @@ static void Tweak(const wchar_t *sub, const wchar_t *name, DWORD type, const wch
     x = RegOpenKeyExW(HKEY_CURRENT_USER, sub, 0, KEY_READ, &k);
     if (x == ERROR_SUCCESS) { x = RegQueryValueExW(k, name, NULL, &ty, (BYTE *)old, &sz); RegCloseKey(k); }
     if (x == ERROR_SUCCESS) {
-        if (ty == REG_DWORD) _snwprintf(rec, 699, L"%ls|%ls|%d|%lu", sub, name, (int)REG_DWORD, (unsigned long)*(DWORD *)old);
+        if (ty == REG_DWORD) { DWORD dv = 0; memcpy(&dv, old, sizeof dv); _snwprintf(rec, 699, L"%ls|%ls|%d|%lu", sub, name, (int)REG_DWORD, (unsigned long)dv); }
         else _snwprintf(rec, 699, L"%ls|%ls|%d|%ls", sub, name, (int)REG_SZ, old);
     } else _snwprintf(rec, 699, L"%ls|%ls|0|", sub, name);
     rec[699] = 0; _snwprintf(key, 15, L"%d", g_nbak++); key[15] = 0;
